@@ -2,7 +2,6 @@
 <html lang="en">
 
 <head>
-
     <meta charset="UTF-8">
 
     <meta
@@ -18,16 +17,11 @@
     >
 
     <link rel="stylesheet" href="style.css">
-
 </head>
 
 
 <body>
 
-
-<!-- =====================================================
-     NAVBAR
-     ===================================================== -->
 
 <nav class="navbar">
 
@@ -75,10 +69,6 @@
 </nav>
 
 
-
-<!-- =====================================================
-     HERO
-     ===================================================== -->
 
 <section class="hero">
 
@@ -131,13 +121,8 @@
                     href="#generate"
                     class="primary-button"
                 >
-
                     Build My Interview Prep
-
-                    <span>
-                        →
-                    </span>
-
+                    <span>→</span>
                 </a>
 
 
@@ -145,13 +130,8 @@
                     href="#how-it-works"
                     class="secondary-button"
                 >
-
                     See how it works
-
-                    <span>
-                        ↓
-                    </span>
-
+                    <span>↓</span>
                 </a>
 
             </div>
@@ -174,10 +154,7 @@
 
 
 
-        <!-- HERO VISUAL -->
-
         <div class="hero-visual">
-
 
             <div class="visual-orbit orbit-one"></div>
 
@@ -275,10 +252,6 @@
 
 
 
-<!-- =====================================================
-     SOCIAL / TRUST STRIP
-     ===================================================== -->
-
 <section class="trust-section">
 
     <p>
@@ -315,10 +288,6 @@
 </section>
 
 
-
-<!-- =====================================================
-     FEATURES
-     ===================================================== -->
 
 <section
     class="features-section"
@@ -535,10 +504,6 @@
 
 
 
-<!-- =====================================================
-     HOW IT WORKS
-     ===================================================== -->
-
 <section
     class="how-section"
     id="how-it-works"
@@ -650,10 +615,6 @@
 
 
 
-<!-- =====================================================
-     GENERATOR
-     ===================================================== -->
-
 <section
     class="generator-section"
     id="generate"
@@ -708,11 +669,7 @@
 
 
 
-            <!-- IMPORTANT:
-                 IDs below are required by script.js
-            -->
-
-            <form id="interviewForm">
+            <form id="interview-form">
 
 
                 <div class="form-row">
@@ -720,13 +677,13 @@
 
                     <div class="form-group">
 
-                        <label for="targetRole">
+                        <label for="target-role">
                             Target Role
                         </label>
 
                         <input
                             type="text"
-                            id="targetRole"
+                            id="target-role"
                             placeholder="e.g. Machine Learning Intern"
                             required
                         >
@@ -756,7 +713,7 @@
 
                 <div class="form-group">
 
-                    <label for="jobDescription">
+                    <label for="job-description">
 
                         Job Description
 
@@ -767,7 +724,7 @@
                     </label>
 
                     <textarea
-                        id="jobDescription"
+                        id="job-description"
                         placeholder="Paste the job description here..."
                         required
                     ></textarea>
@@ -785,7 +742,9 @@
                         ✦
                     </span>
 
-                    Generate My Interview Prep
+                    <span>
+                        Generate My Interview Prep
+                    </span>
 
                     <span>
                         →
@@ -812,13 +771,10 @@
 
 
 
-<!-- =====================================================
-     RESULT
-     ===================================================== -->
-
 <section
     id="result"
-    class="result hidden"
+    class="result"
+    style="display: none;"
 >
 
     <div class="result-heading">
@@ -833,15 +789,11 @@
 
     </div>
 
-    <pre id="resultText"></pre>
+    <div id="result-content"></div>
 
 </section>
 
 
-
-<!-- =====================================================
-     FINAL CTA
-     ===================================================== -->
 
 <section class="final-cta">
 
@@ -852,7 +804,6 @@
 
         <div class="section-label light">
             READY?
-
         </div>
 
 
@@ -881,10 +832,6 @@
 </section>
 
 
-
-<!-- =====================================================
-     FOOTER
-     ===================================================== -->
 
 <footer class="footer">
 
