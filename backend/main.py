@@ -1,153 +1,138 @@
-from fastapi import FastAPI, UploadFile, File, Form
-from fastapi.middleware.cors import CORSMiddleware
-from dotenv import load_dotenv
-from google import genai
-from google.genai import types
-import fitz
 import os
 import json
 
+from dotenv import load_dotenv
+from fastapi import FastAPI, File, Form, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+
+import fitz
+from google import genai
+from google.genai import types
+
+
+# --------------------------------------------------
+# Load environment variables
+# --------------------------------------------------
 
 load_dotenv()
 
-api_key = os.getenv("GEMINI_API_KEY")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
-if not api_key:
-    raise ValueError("GEMINI_API_KEY was not found in .env")
+if not GEMINI_API_KEY:
+    raise ValueError("GEMINI_API_KEY is not configured")
 
 
-client = genai.Client(api_key=api_key)
+# --------------------------------------------------
+# Gemini client
+# --------------------------------------------------
 
-app = FastAPI()
+client = genai.Client(
+    api_key=GEMINI_API_KEY
+)
 
+
+# --------------------------------------------------
+# FastAPI app
+# --------------------------------------------------
+
+app = FastAPI(
+    title="AI Interview Coach API"
+)
+
+
+# --------------------------------------------------
+# CORS
+# --------------------------------------------------
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
-@app.get("/")
-def home():
+# --------------------------------------------------
+# Health check
+# --------------------------------------------------
 
+@app.get("/")
+def root():
     return {
-        "message": "AI Interview Coach backend is running!"
+        "status": "online",
+        "message": "AI Interview Coach API is running"
     }
 
 
+@app.get("/health")
+def health():
+    return {
+        "status": "healthy"
+    }
+
+
+# --------------------------------------------------
+# Generate interview preparation
+# --------------------------------------------------
+
 @app.post("/generate")
-async def generate(
+async def generate_interview_prep(
     resume: UploadFile = File(...),
-    job_description: str = Form(...),
-    target_role: str = Form(...)
+    target_role: str = Form(...),
+    job_description: str = Form(...)
 ):
-
-    # --------------------------------------------------
-    # STEP 1: READ RESUME PDF
-    # --------------------------------------------------
-
-    resume_bytes = await resume.read()
 
     try:
 
-        pdf = fitz.open(
-            stream=resume_bytes,
-            filetype="pdf"
-        )
+        # ------------------------------------------
+        # Read uploaded PDF
+        # ------------------------------------------
+
+        pdf_bytes = await resume.read()
 
         resume_text = ""
-
-        for page in pdf:
-
-            resume_text += page.get_text("text")
-
-        pdf.close()
-
-    except Exception as error:
-
-        print("PDF extraction error:")
-        print(error)
-
-        resume_text = ""
-
-
-    # --------------------------------------------------
-    # STEP 2: IF TEXT EXTRACTION FAILS,
-    #         ASK GEMINI TO READ THE PDF
-    # --------------------------------------------------
-
-    if len(resume_text.strip()) < 50:
-
-        print("Normal PDF extraction failed.")
-        print("Sending PDF directly to Gemini...")
 
         try:
 
-            response = client.models.generate_content(
-
-                model="gemini-3.5-flash-lite",
-
-                contents=[
-
-                    types.Part.from_bytes(
-                        data=resume_bytes,
-                        mime_type="application/pdf"
-                    ),
-
-                    """
-                    Read this resume carefully.
-
-                    Extract ONLY information that is actually
-                    present in the resume.
-
-                    Return:
-
-                    Name
-                    Education
-                    Skills
-                    Projects
-                    Work experience
-                    Certifications
-                    Achievements
-
-                    Do NOT invent information.
-                    Do NOT infer experience that is not explicitly
-                    present.
-                    """
-                ]
+            document = fitz.open(
+                stream=pdf_bytes,
+                filetype="pdf"
             )
 
-            resume_text = response.text
+            for page in document:
+                resume_text += page.get_text()
 
-        except Exception as error:
+            document.close()
 
-            print("Gemini PDF reading failed:")
-            print(error)
+        except Exception as pdf_error:
 
-            return {
-                "error": "I couldn't read this resume PDF."
-            }
-
-
-    if not resume_text.strip():
-
-        return {
-            "error": "I couldn't extract any information from this resume."
-        }
+            print(
+                "PDF text extraction failed:",
+                pdf_error
+            )
 
 
-    # --------------------------------------------------
-    # STEP 3: CREATE INTERVIEW PREPARATION
-    # --------------------------------------------------
+        # ------------------------------------------
+        # Decide whether Gemini needs the PDF
+        # directly
+        # ------------------------------------------
 
-    prompt = f"""
+        resume_is_image_based = (
+            len(resume_text.strip()) < 50
+        )
+
+
+        # ------------------------------------------
+        # Prompt
+        # ------------------------------------------
+
+        prompt = f"""
 You are an expert technical interviewer and career coach.
 
-Create personalized interview preparation for a college student
-applying for an internship.
+You are helping an Indian engineering student prepare
+for a software, AI, machine learning, or computer vision
+internship interview.
 
 TARGET ROLE:
 {target_role}
@@ -155,310 +140,240 @@ TARGET ROLE:
 JOB DESCRIPTION:
 {job_description}
 
-STUDENT RESUME:
-{resume_text}
-
-
 IMPORTANT RULES:
 
-1. NEVER invent experience, projects, technologies, achievements,
-responsibilities, results, percentages, numbers, or work history.
+1. Analyze the resume carefully.
 
-2. Only claim that the student has experience with something if it is
-explicitly supported by the resume.
+2. Do NOT invent skills, projects, technologies,
+   achievements, experience, or numbers that are not
+   present in the resume.
 
-3. If the job requires a skill that is NOT present in the resume,
-identify it as a GAP.
+3. If something is not clearly present in the resume,
+   say that it is not clearly shown.
 
-4. Do NOT pretend the student already knows a missing skill.
+4. Questions must be realistic interview questions
+   that could actually be asked for the target role.
 
-5. Every interview question must be an actual question an interviewer
-could ask.
+5. Do NOT write the student's answer in first person
+   as if the student already answered the question.
 
-6. Questions must be concise and realistic.
+6. Sample answers should be examples of strong answers
+   the student could give.
 
-7. Sample answers must ONLY use information supported by the resume.
+7. Keep the preparation useful for a student/fresher.
 
-8. If the resume does not contain enough information for a strong
-answer, tell the student to answer honestly.
+8. Match the questions to BOTH the resume and
+   the job description.
 
-9. Do not make the student sound like an experienced professional.
+9. Return exactly 5 interview questions.
 
-10. The student is a B.Tech AIML student and may be a fresher.
+10. Include technical preparation topics.
 
-11. Questions must be personalized to BOTH the resume and job
-description.
+11. Identify gaps between the resume and the job.
 
-12. Avoid generic questions when a resume-specific question is possible.
+12. Create a practical 7-day preparation plan.
 
-13. Keep sample answers between approximately 50 and 100 words.
+13. Keep answers concise but useful.
 
-14. Do not write essays.
+Return ONLY valid JSON.
 
-15. Be honest about missing skills.
-
-16. Do not use Markdown.
-
-17. Create a practical 7-day preparation plan.
-
-18. The 7-day plan must focus on the actual job description and
-the student's gaps.
-
-19. Do not tell the student to learn everything.
-
-20. Each day should contain 2 to 4 specific tasks.
-
-21. Tasks should be realistic for a college student.
-
-22. Include revision, practice questions, project preparation,
-and mock interview practice.
-
-23. The final day should focus on interview simulation and revision.
-
-24. Do not invent a project that the student does not have.
-
-
-RETURN ONLY VALID JSON.
-
-Do not include ```json.
-Do not include explanations before or after the JSON.
-
-
-RETURN EXACTLY THIS STRUCTURE:
+Use exactly this structure:
 
 {{
-    "questions": [
-        {{
-            "question": "Actual interview question",
-            "testing": "What the interviewer is testing",
-            "approach": "How the student should approach the answer",
-            "sample_answer": "A strong sample answer based only on the resume",
-            "follow_up": "One realistic follow-up question"
-        }},
-        {{
-            "question": "Actual interview question",
-            "testing": "What the interviewer is testing",
-            "approach": "How the student should approach the answer",
-            "sample_answer": "A strong sample answer based only on the resume",
-            "follow_up": "One realistic follow-up question"
-        }},
-        {{
-            "question": "Actual interview question",
-            "testing": "What the interviewer is testing",
-            "approach": "How the student should approach the answer",
-            "sample_answer": "A strong sample answer based only on the resume",
-            "follow_up": "One realistic follow-up question"
-        }},
-        {{
-            "question": "Actual interview question",
-            "testing": "What the interviewer is testing",
-            "approach": "How the student should approach the answer",
-            "sample_answer": "A strong sample answer based only on the resume",
-            "follow_up": "One realistic follow-up question"
-        }},
-        {{
-            "question": "Actual interview question",
-            "testing": "What the interviewer is testing",
-            "approach": "How the student should approach the answer",
-            "sample_answer": "A strong sample answer based only on the resume",
-            "follow_up": "One realistic follow-up question"
-        }}
-    ],
+  "questions": [
+    {{
+      "question": "...",
+      "testing": "...",
+      "approach": "...",
+      "sample_answer": "...",
+      "follow_up": "..."
+    }}
+  ],
 
-    "technical_topics": {{
-        "already_supported": [
-            "Topic supported by resume"
-        ],
-        "missing_or_needs_revision": [
-            "Important topic from job description that is missing or weak"
-        ]
+  "technical_topics": {{
+    "already_supported": [
+      "..."
+    ],
+    "missing_or_needs_revision": [
+      "..."
+    ]
+  }},
+
+  "resume_job_gaps": [
+    {{
+      "required_by_job": "...",
+      "missing_evidence": "...",
+      "what_to_prepare": "..."
+    }}
+  ],
+
+  "seven_day_plan": [
+    {{
+      "day": 1,
+      "title": "...",
+      "description": "...",
+      "tasks": [
+        "...",
+        "..."
+      ]
     }},
+    {{
+      "day": 2,
+      "title": "...",
+      "description": "...",
+      "tasks": [
+        "...",
+        "..."
+      ]
+    }},
+    {{
+      "day": 3,
+      "title": "...",
+      "description": "...",
+      "tasks": [
+        "...",
+        "..."
+      ]
+    }},
+    {{
+      "day": 4,
+      "title": "...",
+      "description": "...",
+      "tasks": [
+        "...",
+        "..."
+      ]
+    }},
+    {{
+      "day": 5,
+      "title": "...",
+      "description": "...",
+      "tasks": [
+        "...",
+        "..."
+      ]
+    }},
+    {{
+      "day": 6,
+      "title": "...",
+      "description": "...",
+      "tasks": [
+        "...",
+        "..."
+      ]
+    }},
+    {{
+      "day": 7,
+      "title": "...",
+      "description": "...",
+      "tasks": [
+        "...",
+        "..."
+      ]
+    }}
+  ],
 
-    "resume_job_gaps": [
-        {{
-            "required_by_job": "Skill required by the job",
-            "missing_evidence": "What is missing from the resume",
-            "what_to_prepare": "What the student should learn or prepare"
-        }},
-        {{
-            "required_by_job": "Skill required by the job",
-            "missing_evidence": "What is missing from the resume",
-            "what_to_prepare": "What the student should learn or prepare"
-        }},
-        {{
-            "required_by_job": "Skill required by the job",
-            "missing_evidence": "What is missing from the resume",
-            "what_to_prepare": "What the student should learn or prepare"
-        }}
-    ],
-
-    "seven_day_plan": [
-        {{
-            "day": 1,
-            "title": "Day title",
-            "focus": "Main focus for the day",
-            "tasks": [
-                "Specific task",
-                "Specific task",
-                "Specific task"
-            ]
-        }},
-        {{
-            "day": 2,
-            "title": "Day title",
-            "focus": "Main focus for the day",
-            "tasks": [
-                "Specific task",
-                "Specific task",
-                "Specific task"
-            ]
-        }},
-        {{
-            "day": 3,
-            "title": "Day title",
-            "focus": "Main focus for the day",
-            "tasks": [
-                "Specific task",
-                "Specific task",
-                "Specific task"
-            ]
-        }},
-        {{
-            "day": 4,
-            "title": "Day title",
-            "focus": "Main focus for the day",
-            "tasks": [
-                "Specific task",
-                "Specific task",
-                "Specific task"
-            ]
-        }},
-        {{
-            "day": 5,
-            "title": "Day title",
-            "focus": "Main focus for the day",
-            "tasks": [
-                "Specific task",
-                "Specific task",
-                "Specific task"
-            ]
-        }},
-        {{
-            "day": 6,
-            "title": "Day title",
-            "focus": "Main focus for the day",
-            "tasks": [
-                "Specific task",
-                "Specific task",
-                "Specific task"
-            ]
-        }},
-        {{
-            "day": 7,
-            "title": "Day title",
-            "focus": "Main focus for the day",
-            "tasks": [
-                "Specific task",
-                "Specific task",
-                "Specific task"
-            ]
-        }}
-    ],
-
-    "final_strategy": "Short practical interview preparation strategy"
+  "final_strategy": "..."
 }}
-
-
-FINAL QUALITY CHECK:
-
-Before returning JSON verify:
-
-- Exactly 5 interview questions.
-- Every question is an actual interview question.
-- No experience was invented.
-- Sample answers are supported by the resume.
-- Missing job skills are clearly identified.
-- Exactly 7 preparation days are included.
-- Every day contains 2 to 4 practical tasks.
-- The plan is personalized to the job description.
-- The plan addresses important resume gaps.
-- The final day includes mock interview practice.
-- The student sounds like a college student/fresher.
-- The response is valid JSON.
 """
 
 
-    # --------------------------------------------------
-    # STEP 4: ASK GEMINI
-    # --------------------------------------------------
+        # ------------------------------------------
+        # Prepare Gemini request
+        # ------------------------------------------
 
-    try:
+        if resume_is_image_based:
+
+            # The PDF contains little/no extractable text.
+            # Send the original PDF directly to Gemini.
+
+            contents = [
+                types.Part.from_bytes(
+                    data=pdf_bytes,
+                    mime_type="application/pdf"
+                ),
+                prompt
+            ]
+
+        else:
+
+            # Normal text-based PDF.
+
+            contents = f"""
+{prompt}
+
+RESUME TEXT:
+{resume_text}
+"""
+
+
+        # ------------------------------------------
+        # Call Gemini
+        # ------------------------------------------
 
         response = client.models.generate_content(
-
             model="gemini-3.5-flash-lite",
-
-            contents=prompt,
-
+            contents=contents,
             config=types.GenerateContentConfig(
+                temperature=0.3,
                 response_mime_type="application/json"
             )
         )
 
+
+        # ------------------------------------------
+        # Parse JSON
+        # ------------------------------------------
+
+        response_text = response.text.strip()
+
+        try:
+
+            interview_prep = json.loads(
+                response_text
+            )
+
+        except json.JSONDecodeError:
+
+            # Sometimes the model may accidentally
+            # return markdown around the JSON.
+
+            cleaned = response_text
+
+            if cleaned.startswith("```json"):
+                cleaned = cleaned[7:]
+
+            if cleaned.startswith("```"):
+                cleaned = cleaned[3:]
+
+            if cleaned.endswith("```"):
+                cleaned = cleaned[:-3]
+
+            cleaned = cleaned.strip()
+
+            interview_prep = json.loads(
+                cleaned
+            )
+
+
+        # ------------------------------------------
+        # Return result
+        # ------------------------------------------
+
+        return {
+            "target_role": target_role,
+            "resume_filename": resume.filename,
+            "interview_prep": interview_prep
+        }
+
+
     except Exception as error:
 
-        print("Gemini generation failed:")
-        print(error)
+        print(
+            "Generation error:",
+            repr(error)
+        )
 
         return {
-            "error": "Gemini could not generate the interview preparation."
+            "error": str(error)
         }
-
-
-    # --------------------------------------------------
-    # STEP 5: PARSE JSON
-    # --------------------------------------------------
-
-    try:
-
-        interview_prep = json.loads(response.text)
-
-    except json.JSONDecodeError as error:
-
-        print("JSON parsing failed:")
-        print(error)
-
-        print("Gemini returned:")
-        print(response.text)
-
-        return {
-            "error": "The AI returned an invalid response. Please try again."
-        }
-
-
-    # --------------------------------------------------
-    # STEP 6: BASIC VALIDATION
-    # --------------------------------------------------
-
-    if "questions" not in interview_prep:
-
-        return {
-            "error": "The AI response did not contain interview questions."
-        }
-
-
-    if "seven_day_plan" not in interview_prep:
-
-        return {
-            "error": "The AI response did not contain the 7-day plan."
-        }
-
-
-    return {
-
-        "target_role": target_role,
-
-        "resume_filename": resume.filename,
-
-        "interview_prep": interview_prep
-    }
